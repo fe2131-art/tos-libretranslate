@@ -1,0 +1,163 @@
+# ============================================================
+# LibreTranslate 1.11.0 for TOS 7 (#1124)
+# - Upstream: https://github.com/LibreTranslate/LibreTranslate
+#   (AGPL-3.0, see upstream-LICENSE.txt).
+# - Image: libretranslate/libretranslate:v1.11.0 on Docker Hub
+#   (upstream's own official image, built from
+#   docker/Dockerfile by .github/workflows/publish-docker.yml,
+#   platforms linux/amd64,linux/arm64, no with_models build
+#   arg so no models are bundled).
+#   Measured via the Hub + registry APIs on 2026-12-29: amd64
+#   252,086,313 B
+#   sha256:b8a2fac922e257660b16d23900b8e73c6dd596c007474c4163590e9d3cfe1555,
+#   arm64 216,294,976 B
+#   sha256:4c287199eb7014f52c609da493952058c6eaaa3426c08ea4e0ea99e77bb3a458;
+#   manifest index sha256:0fc2e45e252c94adb64046e8f21a6635f860bdeceeff1a15283434a7b7f98c30.
+#   The version tag v1.11.0 is pinned; latest is prohibited.
+#   The image config (both arches) agrees: User
+#   "libretranslate" (uid/gid 1032), Entrypoint
+#   ["./scripts/entrypoint.sh"], Cmd null, WorkingDir /app,
+#   ExposedPorts 5000/tcp, no HEALTHCHECK, no Volumes.
+#   The with_models RUN layer (history 18) is 32 bytes in
+#   both arches: an empty layer, i.e. no models are baked in.
+# - License: AGPL-3.0 per the upstream repo SPDX and the
+#   v1.11.0 tag LICENSE (34,523 bytes, sha256 8486a10c...;
+#   identical to v1.10.0). No carve-out.
+# - Single container, one published port: gunicorn on 5000
+#   inside, 19739 on the NAS. The image exposes only 5000.
+# - Data: Argos Translate models live under
+#   /home/libretranslate/.local (share/argos-translate/packages
+#   plus MiniSBD models). The upstream docker-compose.yml
+#   recommends persisting exactly this directory as a volume
+#   ("Keep the models in a docker volume, to avoid
+#   re-downloading on startup"). This package mounts the TOS
+#   app data folder (models/) there. /app/db/prometheus is
+#   scratch (the entrypoint deletes *.db or mkdir -p's it on
+#   every start); /tmp holds booting.flag for the healthcheck.
+# - Non-root: the image already runs as user libretranslate
+#   (uid/gid 1032); the stock entrypoint contains no chown,
+#   chmod, su, setpriv, sudo or useradd, so no privilege
+#   bridge is needed. The compose declares user "1032:1032"
+#   explicitly (verify requires it; V1 must not apply). The
+#   inline entrypoint below only probes the models dir
+#   (D18 live-dir fallback) and then execs the stock
+#   entrypoint unchanged. No capabilities are added, no
+#   privileged, no host network.
+# - Language subset policy (the apps-84/85 deferral, settled):
+#   LT_LOAD_ONLY=en,ja is fixed in this package: only the
+#   English-Japanese Argos models are downloaded on first
+#   boot (en->ja, ja->en, plus MiniSBD for en,ja). Measured
+#   at v1.10.0 as ~258 MB / ~96 s; re-measured at v1.11.0 in
+#   the boot check. Without LT_LOAD_ONLY the server would
+#   download every available language (multi-GB). This
+#   package is English-Japanese only; expanding the set is a
+#   future-version decision. First boot needs internet; after
+#   the models are downloaded, translation runs fully offline.
+# - Secrets (F10): no literal secret is baked into this file.
+#   There is no login and no API key by default (LT_API_KEYS
+#   is off). Anyone who can reach the port can translate, so
+#   the .lang discloses no-auth / plain HTTP / trusted LAN
+#   only. Rate limits (REQ_LIMIT / CHAR_LIMIT defaults) apply
+#   but are not authentication.
+# - Ports (F8): only 5000 is published. No other port is
+#   exposed by the image.
+# - External connections (C8, verified true against upstream
+#   v1.11.0 source): no telemetry, no automatic update
+#   checks. The server contacts the Argos package index only
+#   on first start to download the en,ja language models.
+#   Translation itself never leaves the NAS and uses no
+#   Google, Azure or other external translation service.
+#   CORS is wide open (Access-Control-Allow-Origin: *), which
+#   is disclosed with the no-auth / LAN-only warning.
+# - /tmp is intentionally NOT bind-mounted: booting.flag and
+#   the healthcheck's booting detection live in the container
+#   /tmp, which must stay writable for the runtime user.
+# ============================================================
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: libretranslate/libretranslate:v1.11.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    user: "1032:1032"
+    environment:
+      - TZ=UTC
+      - LT_LOAD_ONLY=en,ja
+      - LT_PORT=5000
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/models:/home/libretranslate/.local
+    ports:
+      - "19739:5000"
+    # Inline entrypoint (boot-checked runtime text, see
+    # research/terramaster-apps-1124.md section 4). Runs as
+    # uid 1032. The stock entrypoint needs no privilege
+    # bridge, so this wrapper only probes the models dir
+    # (D18 live-dir fallback) and then execs the stock
+    # entrypoint unchanged. In this block, $$ is a literal
+    # dollar (TOS interpolation).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        #!/bin/sh
+        # LibreTranslate 1.11.0 inline entrypoint.
+        # Probes the models dir, then execs the stock
+        # entrypoint (./scripts/entrypoint.sh), which runs
+        # the powercycle model download and then gunicorn.
+        # WRAPPER-BEGIN
+        set -eu
+        export TZ=UTC
+        MODELS_DIR=/home/libretranslate/.local
+        # MODELS_DIR probe: the review lab creates appdata
+        # root-owned (D18 pattern), so fall back to a live dir
+        # under /tmp when the models dir is not writable. On a
+        # normal install the mounted appdata dir is used and
+        # the models persist across restarts.
+        if touch "$$MODELS_DIR/.wprobe" 2>/dev/null; then
+          rm -f "$$MODELS_DIR/.wprobe"
+        else
+          echo "WARNING: $$MODELS_DIR is not writable; using live dir /tmp/libretranslate-live (models will NOT persist and are re-downloaded on every start)" >&2
+          # Take in readable existing models first, so an
+          # upgrade keeps its models. Argos installs packages
+          # as extracted directories (en_ja/, ja_en/), NOT
+          # .argosmodel archives -- copy the directories (plus
+          # minisbd/ and index.json when readable). cp -a
+          # copies the source dir mode too, so re-add write
+          # permission right after (HabitTrove trap: a 555
+          # source would make the live dir read-only).
+          mkdir -p /tmp/libretranslate-live/.local/share/argos-translate/packages
+          if [ -d "$$MODELS_DIR/share/argos-translate/packages" ]; then
+            for f in "$$MODELS_DIR/share/argos-translate/packages"/*/; do
+              if [ -d "$$f" ] && [ -r "$$f" ] && [ ! -e "/tmp/libretranslate-live/.local/share/argos-translate/packages/$$(basename "$$f")" ]; then
+                cp -a "$$f" "/tmp/libretranslate-live/.local/share/argos-translate/packages/" 2>/dev/null || true
+              fi
+            done
+          fi
+          if [ -d "$$MODELS_DIR/share/argos-translate/minisbd" ]; then
+            cp -a "$$MODELS_DIR/share/argos-translate/minisbd" /tmp/libretranslate-live/.local/share/argos-translate/ 2>/dev/null || true
+          fi
+          if [ -r "$$MODELS_DIR/share/argos-translate/index.json" ]; then
+            cp -a "$$MODELS_DIR/share/argos-translate/index.json" /tmp/libretranslate-live/.local/share/argos-translate/ 2>/dev/null || true
+          fi
+          chmod -R u+w /tmp/libretranslate-live
+          export HOME=/tmp/libretranslate-live
+        fi
+        exec ./scripts/entrypoint.sh
+        # WRAPPER-END
+    # Healthcheck: the image ships no HEALTHCHECK, so use the
+    # upstream healthcheck script (GET /health, exit 0 while
+    # /tmp/booting.flag exists). Provisional: the boot check
+    # measures the first-start time (model download +
+    # gunicorn start), so start_period is 180s for now.
+    healthcheck:
+      test: ["CMD-SHELL", "./venv/bin/python scripts/healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+x-app-meta:
+  web:
+    port: 19739
+    protocol: http
