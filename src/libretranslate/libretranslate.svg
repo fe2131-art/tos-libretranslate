@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- LibreTranslate: two speech bubbles exchanging a translation. Self-drawn, no trademark. -->
+  <path d="M12 8 H38 A6 6 0 0 1 44 14 V30 A6 6 0 0 1 38 36 H22 L14 44 V36 H12 A6 6 0 0 1 6 30 V14 A6 6 0 0 1 12 8 Z" fill="#2f6f6a" stroke="#1d2126" stroke-width="2" stroke-linejoin="round"/>
+  <text x="25" y="27" font-family="sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle">A</text>
+  <path d="M26 30 H52 A6 6 0 0 1 58 36 V52 A6 6 0 0 1 52 58 H44 L50 62 V58 H26 A6 6 0 0 1 20 52 V36 A6 6 0 0 1 26 30 Z" fill="#e8a13a" stroke="#1d2126" stroke-width="2" stroke-linejoin="round"/>
+  <text x="39" y="51" font-family="sans-serif" font-size="13" font-weight="bold" fill="#1d2126" text-anchor="middle">あ</text>
+</svg>
